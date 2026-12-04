@@ -88,19 +88,22 @@ class SendAlertTest(unittest.TestCase):
 
 
 class SendIncidentTest(unittest.TestCase):
-    def test_mp4_clip_is_sent_as_video_reply_to_alert(self):
+    def test_mp4_clip_is_sent_as_single_video_alert(self):
         tg = FakeTelegram()
         send_incident(tg, CHAT_ID, make_incident(".mp4"), b"\xff\xd8jpeg", b"mp4data")
-        self.assertEqual(tg.methods(), ["sendPhoto", "sendVideo"])
-        _, params, files = tg.calls[1]
+        self.assertEqual(tg.methods(), ["sendVideo"])
+        _, params, files = tg.calls[0]
         self.assertEqual(params["chat_id"], CHAT_ID)
-        self.assertEqual(params["reply_parameters"], {"message_id": 7})
         self.assertEqual(files["video"][1], b"mp4data")
+        self.assertIn("Fight detected", params["caption"])
+        row = params["reply_markup"]["inline_keyboard"][0]
+        self.assertEqual(row[0]["callback_data"], f"confirm:{INCIDENT_ID}")
 
-    def test_non_mp4_clip_sends_only_alert(self):
+    def test_non_mp4_clip_falls_back_to_photo_alert(self):
         tg = FakeTelegram()
         send_incident(tg, CHAT_ID, make_incident(".avi"), b"\xff\xd8jpeg", b"avidata")
         self.assertEqual(tg.methods(), ["sendPhoto"])
+        self.assertEqual(tg.calls[0][2]["photo"][1], b"\xff\xd8jpeg")
 
 
 class HandleCallbackTest(unittest.TestCase):
