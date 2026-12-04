@@ -9,3 +9,4 @@ uvicorn[standard]==0.55.0
 python-multipart==0.0.34
 psycopg[binary]==3.3.9
 minio==7.2.20
+httpx==0.29.0

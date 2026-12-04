@@ -56,12 +56,12 @@ class ClipsApiTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             cls.video = write_video(Path(tmp) / "clip.avi")
 
-    def make_client(self, probs):
+    def make_client(self, probs, notify=None):
         self.detector = FakeDetector(probs)
         self.incidents = MemoryIncidents()
         self.storage = MemoryStorage()
         gate = IncidentGate(threshold=0.5, confirm_clips=2, cooldown_sec=30)
-        app = create_app(self.detector, gate, self.incidents, self.storage)
+        app = create_app(self.detector, gate, self.incidents, self.storage, notify)
         return TestClient(app)
 
     def post_clip(self, client, camera_id="cam1", data=None):
@@ -117,6 +117,27 @@ class ClipsApiTest(unittest.TestCase):
         response = self.post_clip(client, data=b"not a video")
         self.assertEqual(response.status_code, 422)
         self.assertEqual(self.detector.shapes, [])
+
+    def test_incident_is_sent_to_notifier_with_stored_frame(self):
+        sent = []
+        client = self.make_client([0.9, 0.9], notify=lambda i, f: sent.append((i, f)))
+        self.post_clip(client)
+        self.assertEqual(sent, [])
+        incident = self.post_clip(client).json()["incident"]
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0][0]["id"], incident["id"])
+        self.assertEqual(sent[0][1], self.storage.objects[incident["frame_key"]][0])
+
+    def test_notifier_failure_does_not_break_request(self):
+        def broken(incident, frame):
+            raise OSError("telegram недоступен")
+
+        client = self.make_client([0.9, 0.9], notify=broken)
+        self.post_clip(client)
+        with self.assertLogs("api", level="ERROR"):
+            response = self.post_clip(client)
+        self.assertEqual(response.status_code, 200)
+        self.assertIsNotNone(response.json()["incident"])
 
 
 if __name__ == "__main__":

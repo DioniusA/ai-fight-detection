@@ -41,6 +41,13 @@ class PostgresIncidents:
         with psycopg.connect(self.dsn) as conn:
             conn.execute(f"INSERT INTO incidents ({cols}) VALUES ({params})", incident)
 
+    def set_status(self, incident_id: str, status: str) -> bool:
+        with psycopg.connect(self.dsn) as conn:
+            cur = conn.execute(
+                "UPDATE incidents SET status = %s WHERE id = %s", (status, incident_id)
+            )
+            return cur.rowcount == 1
+
     def list(self, limit: int) -> list[dict]:
         with psycopg.connect(self.dsn, row_factory=dict_row) as conn:
             return conn.execute(

@@ -1,10 +1,13 @@
 """Backend: POST /clips (клип 2–3 с с камеры) -> X3D-S -> подтверждение -> инцидент; GET /incidents.
 
 Вероятность драки в клипе — максимум по окнам 13 кадров (окна как в eval.py; клип 2–3 с даёт 1–2 окна).
-Инцидент — когда IncidentGate видит confirm_clips клипов камеры подряд >= порога; клип и кадр уходят в хранилище.
+Инцидент — когда IncidentGate видит confirm_clips клипов камеры подряд >= порога; клип и кадр уходят в хранилище,
+кадр с подписью — в Telegram (после ответа клиенту, ошибка Telegram запрос не ломает).
 Запуск: uvicorn api:build_app --factory (настройки из переменных окружения, см. docker-compose.yml).
 """
 
+import functools
+import logging
 import os
 import tempfile
 import threading
@@ -15,7 +18,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, UploadFile
 
 from detector import (
     NUM_FRAMES,
@@ -26,6 +29,8 @@ from detector import (
     video_clips,
 )
 from incident_gate import IncidentGate
+
+log = logging.getLogger("api")
 
 MAX_CLIP_BYTES = 50 * 1024 * 1024
 VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov", ".webm", ".3gp"}
@@ -56,10 +61,18 @@ def read_upload(data: bytes, suffix: str) -> tuple[list[np.ndarray], float]:
             raise HTTPException(422, "не удалось прочитать видео") from exc
 
 
+def notify_safely(notify, incident: dict, frame: bytes) -> None:
+    try:
+        notify(incident, frame)
+    except Exception:  # алерт — побочный канал: инцидент уже в БД, сбой Telegram только логируем
+        log.exception("не удалось отправить алерт по инциденту %s", incident["id"])
+
+
 def create_app(
-    detector, gate: IncidentGate, incidents, storage, clock=time.monotonic
+    detector, gate: IncidentGate, incidents, storage, notify=None, clock=time.monotonic
 ) -> FastAPI:
-    """detector.predict_batch(clips) -> вероятности; incidents.add/list; storage.put(key, data, content_type)."""
+    """detector.predict_batch(clips) -> вероятности; incidents.add/list; storage.put(key, data, content_type);
+    notify(incident, frame_jpeg) — алерт о новом инциденте (None — без алертов)."""
     app = FastAPI(title="AI Fight Detection")
     lock = threading.Lock()  # GPU и состояние гейта — по одному клипу за раз
 
@@ -68,7 +81,9 @@ def create_app(
         return {"ok": True}
 
     @app.post("/clips")
-    def post_clip(file: UploadFile, camera_id: str = Form("phone")):
+    def post_clip(
+        background: BackgroundTasks, file: UploadFile, camera_id: str = Form("phone")
+    ):
         data = file.file.read(MAX_CLIP_BYTES + 1)
         if not data:
             raise HTTPException(422, "пустой файл")
@@ -103,10 +118,11 @@ def create_app(
                 data,
                 file.content_type or "application/octet-stream",
             )
-            storage.put(
-                incident["frame_key"], frame_jpeg(frames, fps, best), "image/jpeg"
-            )
+            frame = frame_jpeg(frames, fps, best)
+            storage.put(incident["frame_key"], frame, "image/jpeg")
             incidents.add(incident)
+            if notify:
+                background.add_task(notify_safely, notify, incident, frame)
 
         return {
             "camera_id": camera_id,
@@ -147,4 +163,12 @@ def build_app() -> FastAPI:
         env["MINIO_SECRET_KEY"],
         env.get("MINIO_BUCKET", "incidents"),
     )
-    return create_app(detector, gate, incidents, storage)
+    notify = None
+    if env.get("TELEGRAM_BOT_TOKEN") and env.get("TELEGRAM_CHAT_ID"):
+        from telegram_bot import TelegramClient, send_alert
+
+        notify = functools.partial(
+            send_alert, TelegramClient(env["TELEGRAM_BOT_TOKEN"]), env["TELEGRAM_CHAT_ID"]
+        )
+    print(f"алерты в Telegram: {'вкл' if notify else 'выкл'}", flush=True)
+    return create_app(detector, gate, incidents, storage, notify)

@@ -1,5 +1,5 @@
-# Backend: api (FastAPI + X3D-S на GPU), db (PostgreSQL), minio (клипы и кадры).
-# Пароли — в .env (не в git), образец — .env.example. Без nvidia-container-toolkit:
+# Backend: api (FastAPI + X3D-S на GPU), bot (нажатия Confirm / False alarm), db (PostgreSQL), minio (клипы и кадры).
+# Пароли и токен бота — в .env (не в git), образец — .env.example. Без nvidia-container-toolkit:
 #   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up
 services:
   api:
@@ -16,6 +16,8 @@ services:
       MINIO_ACCESS_KEY: fight
       MINIO_SECRET_KEY: ${MINIO_PASSWORD:?задать в .env}
       MINIO_BUCKET: incidents
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
     volumes:
       - ./data/weights:/weights:ro
     depends_on:
@@ -30,6 +32,18 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+    restart: unless-stopped
+
+  bot:
+    build: .
+    command: ["python", "telegram_bot.py"]
+    environment:
+      DATABASE_URL: postgresql://fight:${POSTGRES_PASSWORD:?задать в .env}@db:5432/fight
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?задать в .env}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    depends_on:
+      api:
+        condition: service_started
     restart: unless-stopped
 
   db:
