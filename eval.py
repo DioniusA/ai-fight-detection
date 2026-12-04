@@ -239,7 +239,7 @@ def main() -> None:
             ensure_ascii=False,
         )
     )
-    print(f"по видео: {args.out.relative_to(ROOT)}")
+    print(f"по видео: {args.out}")
 
 
 if __name__ == "__main__":
