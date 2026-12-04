@@ -40,6 +40,10 @@ class MemoryStorage:
     def put(self, key, data, content_type):
         self.objects[key] = (data, content_type)
 
+    def get(self, key):
+        obj = self.objects.get(key)
+        return obj[0] if obj else None
+
 
 def write_video(path: Path, num_frames: int = 80) -> bytes:
     writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30, (64, 48))
@@ -120,16 +124,17 @@ class ClipsApiTest(unittest.TestCase):
 
     def test_incident_is_sent_to_notifier_with_stored_frame(self):
         sent = []
-        client = self.make_client([0.9, 0.9], notify=lambda i, f: sent.append((i, f)))
+        client = self.make_client([0.9, 0.9], notify=lambda i, f, c: sent.append((i, f, c)))
         self.post_clip(client)
         self.assertEqual(sent, [])
         incident = self.post_clip(client).json()["incident"]
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0][0]["id"], incident["id"])
         self.assertEqual(sent[0][1], self.storage.objects[incident["frame_key"]][0])
+        self.assertEqual(sent[0][2], self.video)
 
     def test_notifier_failure_does_not_break_request(self):
-        def broken(incident, frame):
+        def broken(incident, frame, clip):
             raise OSError("telegram недоступен")
 
         client = self.make_client([0.9, 0.9], notify=broken)
@@ -138,6 +143,21 @@ class ClipsApiTest(unittest.TestCase):
             response = self.post_clip(client)
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(response.json()["incident"])
+
+    def test_incident_frame_is_served_as_jpeg(self):
+        client = self.make_client([0.9, 0.9])
+        self.post_clip(client)
+        incident = self.post_clip(client).json()["incident"]
+        response = client.get(f"/incidents/{incident['id']}/frame")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["content-type"], "image/jpeg")
+        self.assertEqual(response.content, self.storage.objects[incident["frame_key"]][0])
+
+    def test_frame_of_unknown_incident_is_404(self):
+        client = self.make_client([])
+        for incident_id in ("00000000-0000-0000-0000-000000000002", "../clips/x"):
+            response = client.get(f"/incidents/{incident_id}/frame")
+            self.assertEqual(response.status_code, 404, incident_id)
 
 
 if __name__ == "__main__":

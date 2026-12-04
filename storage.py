@@ -4,6 +4,7 @@ import io
 
 import psycopg
 from minio import Minio
+from minio.error import S3Error
 from psycopg.rows import dict_row
 
 SCHEMA = """
@@ -69,3 +70,16 @@ class MinioStorage:
         self.client.put_object(
             self.bucket, key, io.BytesIO(data), len(data), content_type=content_type
         )
+
+    def get(self, key: str) -> bytes | None:
+        try:
+            response = self.client.get_object(self.bucket, key)
+        except S3Error as exc:
+            if exc.code == "NoSuchKey":
+                return None
+            raise
+        try:
+            return response.read()
+        finally:
+            response.close()
+            response.release_conn()

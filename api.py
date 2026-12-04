@@ -18,7 +18,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Response, UploadFile
 
 from detector import (
     NUM_FRAMES,
@@ -61,9 +61,9 @@ def read_upload(data: bytes, suffix: str) -> tuple[list[np.ndarray], float]:
             raise HTTPException(422, "не удалось прочитать видео") from exc
 
 
-def notify_safely(notify, incident: dict, frame: bytes) -> None:
+def notify_safely(notify, incident: dict, frame: bytes, clip: bytes) -> None:
     try:
-        notify(incident, frame)
+        notify(incident, frame, clip)
     except Exception:  # алерт — побочный канал: инцидент уже в БД, сбой Telegram только логируем
         log.exception("не удалось отправить алерт по инциденту %s", incident["id"])
 
@@ -71,8 +71,9 @@ def notify_safely(notify, incident: dict, frame: bytes) -> None:
 def create_app(
     detector, gate: IncidentGate, incidents, storage, notify=None, clock=time.monotonic
 ) -> FastAPI:
-    """detector.predict_batch(clips) -> вероятности; incidents.add/list; storage.put(key, data, content_type);
-    notify(incident, frame_jpeg) — алерт о новом инциденте (None — без алертов)."""
+    """detector.predict_batch(clips) -> вероятности; incidents.add/list; storage.put(key, data, content_type) и
+    storage.get(key) -> bytes | None; notify(incident, frame_jpeg, clip) — алерт о новом инциденте (None — без
+    алертов)."""
     app = FastAPI(title="AI Fight Detection")
     lock = threading.Lock()  # GPU и состояние гейта — по одному клипу за раз
 
@@ -122,7 +123,7 @@ def create_app(
             storage.put(incident["frame_key"], frame, "image/jpeg")
             incidents.add(incident)
             if notify:
-                background.add_task(notify_safely, notify, incident, frame)
+                background.add_task(notify_safely, notify, incident, frame, data)
 
         return {
             "camera_id": camera_id,
@@ -135,6 +136,17 @@ def create_app(
     @app.get("/incidents")
     def list_incidents(limit: int = Query(50, ge=1, le=500)):
         return incidents.list(limit)
+
+    @app.get("/incidents/{incident_id}/frame")
+    def incident_frame(incident_id: str):
+        try:
+            key = f"frames/{uuid.UUID(incident_id)}.jpg"
+        except ValueError:
+            raise HTTPException(404, "инцидент не найден") from None
+        frame = storage.get(key)
+        if frame is None:
+            raise HTTPException(404, "инцидент не найден")
+        return Response(frame, media_type="image/jpeg")
 
     return app
 
@@ -165,10 +177,10 @@ def build_app() -> FastAPI:
     )
     notify = None
     if env.get("TELEGRAM_BOT_TOKEN") and env.get("TELEGRAM_CHAT_ID"):
-        from telegram_bot import TelegramClient, send_alert
+        from telegram_bot import TelegramClient, send_incident
 
         notify = functools.partial(
-            send_alert, TelegramClient(env["TELEGRAM_BOT_TOKEN"]), env["TELEGRAM_CHAT_ID"]
+            send_incident, TelegramClient(env["TELEGRAM_BOT_TOKEN"]), env["TELEGRAM_CHAT_ID"]
         )
     print(f"алерты в Telegram: {'вкл' if notify else 'выкл'}", flush=True)
     return create_app(detector, gate, incidents, storage, notify)

@@ -67,8 +67,9 @@ def alert_caption(incident: dict) -> str:
     )
 
 
-def send_alert(client, chat_id: int | str, incident: dict, frame_jpeg: bytes) -> None:
-    """Кадр инцидента с подписью и кнопками; callback_data — "<действие>:<uuid>" (≤ 64 байт)."""
+def send_alert(client, chat_id: int | str, incident: dict, frame_jpeg: bytes) -> int:
+    """Кадр инцидента с подписью и кнопками; callback_data — "<действие>:<uuid>" (≤ 64 байт).
+    Возвращает message_id алерта."""
     keyboard = {
         "inline_keyboard": [
             [
@@ -80,13 +81,30 @@ def send_alert(client, chat_id: int | str, incident: dict, frame_jpeg: bytes) ->
             ]
         ]
     }
-    client.call(
+    message = client.call(
         "sendPhoto",
         files={"photo": (f"{incident['id']}.jpg", frame_jpeg, "image/jpeg")},
         chat_id=chat_id,
         caption=alert_caption(incident),
         reply_markup=keyboard,
     )
+    return message["message_id"]
+
+
+def send_incident(
+    client, chat_id: int | str, incident: dict, frame_jpeg: bytes, clip: bytes
+) -> None:
+    """Алерт с кадром; клип mp4 (с телефона) — вторым сообщением, ответом на алерт. Другие форматы Telegram
+    показал бы файлом, а не видео, — их не шлём."""
+    alert_id = send_alert(client, chat_id, incident, frame_jpeg)
+    if incident["clip_key"].endswith(".mp4"):
+        client.call(
+            "sendVideo",
+            files={"video": (f"{incident['id']}.mp4", clip, "video/mp4")},
+            chat_id=chat_id,
+            reply_parameters={"message_id": alert_id},
+            supports_streaming=True,
+        )
 
 
 def parse_callback(data: str) -> tuple[str, str] | None:

@@ -2,7 +2,7 @@ import unittest
 import uuid
 from datetime import UTC, datetime
 
-from telegram_bot import handle_update, send_alert
+from telegram_bot import handle_update, send_alert, send_incident
 
 CHAT_ID = 42
 INCIDENT_ID = str(uuid.UUID(int=1))
@@ -33,14 +33,14 @@ class MemoryStatuses:
         return True
 
 
-def make_incident():
+def make_incident(clip_ext=".avi"):
     return {
         "id": INCIDENT_ID,
         "camera_id": "phone",
         "created_at": datetime(2026, 12, 5, 9, 30, 15, tzinfo=UTC),
         "fight_prob": 0.9871,
         "status": "new",
-        "clip_key": f"clips/{INCIDENT_ID}.avi",
+        "clip_key": f"clips/{INCIDENT_ID}{clip_ext}",
         "frame_key": f"frames/{INCIDENT_ID}.jpg",
     }
 
@@ -85,6 +85,22 @@ class SendAlertTest(unittest.TestCase):
         )
         for button in row:
             self.assertLessEqual(len(button["callback_data"].encode()), 64)
+
+
+class SendIncidentTest(unittest.TestCase):
+    def test_mp4_clip_is_sent_as_video_reply_to_alert(self):
+        tg = FakeTelegram()
+        send_incident(tg, CHAT_ID, make_incident(".mp4"), b"\xff\xd8jpeg", b"mp4data")
+        self.assertEqual(tg.methods(), ["sendPhoto", "sendVideo"])
+        _, params, files = tg.calls[1]
+        self.assertEqual(params["chat_id"], CHAT_ID)
+        self.assertEqual(params["reply_parameters"], {"message_id": 7})
+        self.assertEqual(files["video"][1], b"mp4data")
+
+    def test_non_mp4_clip_sends_only_alert(self):
+        tg = FakeTelegram()
+        send_incident(tg, CHAT_ID, make_incident(".avi"), b"\xff\xd8jpeg", b"avidata")
+        self.assertEqual(tg.methods(), ["sendPhoto"])
 
 
 class HandleCallbackTest(unittest.TestCase):
