@@ -54,7 +54,7 @@ def make_callback(data, chat_id=CHAT_ID):
             "message": {
                 "message_id": 7,
                 "chat": {"id": chat_id},
-                "caption": "Драка",
+                "caption": "Fight detected",
             },
         },
     }
@@ -103,19 +103,19 @@ class HandleCallbackTest(unittest.TestCase):
         )
         _, edit, _ = self.tg.calls[0]
         self.assertEqual((edit["chat_id"], edit["message_id"]), (CHAT_ID, 7))
-        self.assertTrue(edit["caption"].startswith("Драка"))
-        self.assertIn("подтверждена", edit["caption"])
+        self.assertTrue(edit["caption"].startswith("Fight detected"))
+        self.assertIn("Status: confirmed", edit["caption"])
         self.assertNotIn("reply_markup", edit)  # кнопки убираются
 
     def test_false_alarm_sets_status(self):
         self.handle(make_callback(f"false_alarm:{INCIDENT_ID}"))
         self.assertEqual(self.incidents.status[INCIDENT_ID], "false_alarm")
-        self.assertIn("ложная тревога", self.tg.calls[0][1]["caption"])
+        self.assertIn("Status: false alarm", self.tg.calls[0][1]["caption"])
 
     def test_unknown_incident_only_answers(self):
         self.handle(make_callback(f"confirm:{uuid.UUID(int=2)}"))
         self.assertEqual(self.tg.methods(), ["answerCallbackQuery"])
-        self.assertIn("не найден", self.tg.calls[0][1]["text"])
+        self.assertIn("not found", self.tg.calls[0][1]["text"])
 
     def test_malformed_data_is_ignored(self):
         for data in ("confirm:not-a-uuid", f"delete:{INCIDENT_ID}", "garbage"):

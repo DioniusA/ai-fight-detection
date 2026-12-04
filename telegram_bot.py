@@ -20,7 +20,7 @@ log = logging.getLogger("telegram_bot")
 ASTANA_TZ = timezone(timedelta(hours=5))
 POLL_TIMEOUT_S = 30
 RETRY_DELAY_S = 5
-STATUS_LABELS = {"confirmed": "подтверждена", "false_alarm": "ложная тревога"}
+STATUS_LABELS = {"confirmed": "confirmed", "false_alarm": "false alarm"}
 CALLBACK_ACTIONS = {"confirm": "confirmed", "false_alarm": "false_alarm"}
 
 
@@ -60,9 +60,9 @@ def _json(value) -> str:
 def alert_caption(incident: dict) -> str:
     local_time = incident["created_at"].astimezone(ASTANA_TZ)
     return (
-        "Драка\n"
-        f"Камера: {incident['camera_id']}\n"
-        f"Время: {local_time:%Y-%m-%d %H:%M:%S} (Астана)\n"
+        "Fight detected\n"
+        f"Camera: {incident['camera_id']}\n"
+        f"Time: {local_time:%Y-%m-%d %H:%M:%S} (Astana, UTC+5)\n"
         f"p = {incident['fight_prob']:.2f}"
     )
 
@@ -121,7 +121,7 @@ def handle_update(client, incidents, chat_id: int | str, update: dict) -> None:
         client.call(
             "answerCallbackQuery",
             callback_query_id=callback["id"],
-            text="Инцидент не найден",
+            text="Incident not found",
         )
         return
     label = STATUS_LABELS[status]
@@ -129,7 +129,7 @@ def handle_update(client, incidents, chat_id: int | str, update: dict) -> None:
         "editMessageCaption",
         chat_id=message["chat"]["id"],
         message_id=message["message_id"],
-        caption=f"{message.get('caption', '')}\n\nСтатус: {label}",
+        caption=f"{message.get('caption', '')}\n\nStatus: {label}",
     )
     client.call("answerCallbackQuery", callback_query_id=callback["id"], text=label)
     log.info("инцидент %s -> %s", incident_id, status)
