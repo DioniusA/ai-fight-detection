@@ -1,0 +1,68 @@
+# Backend: api (FastAPI + X3D-S на GPU), db (PostgreSQL), minio (клипы и кадры).
+# Пароли — в .env (не в git), образец — .env.example. Без nvidia-container-toolkit:
+#   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      WEIGHTS_PATH: /weights/x3d_s_fight_rwf.pth
+      FIGHT_THRESHOLD: "0.5"
+      FIGHT_CONFIRM_CLIPS: "2"
+      FIGHT_COOLDOWN_SEC: "30"
+      DATABASE_URL: postgresql://fight:${POSTGRES_PASSWORD:?задать в .env}@db:5432/fight
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: fight
+      MINIO_SECRET_KEY: ${MINIO_PASSWORD:?задать в .env}
+      MINIO_BUCKET: incidents
+    volumes:
+      - ./data/weights:/weights:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: fight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задать в .env}
+      POSTGRES_DB: fight
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fight -d fight"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+
+  minio:
+    # Официальных образов minio/minio больше нет (MinIO убрал их в 2025); bitnamilegacy — замороженная сборка,
+    # обновлений не будет. Для локального демо достаточно.
+    image: bitnamilegacy/minio:2025.7.23
+    environment:
+      MINIO_ROOT_USER: fight
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?задать в .env}
+    ports:
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:9000/minio/health/live"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  miniodata:

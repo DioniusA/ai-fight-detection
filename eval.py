@@ -12,16 +12,16 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-import cv2
 import numpy as np
 import torch
 
 from detector import (
     X3DFightDetector,
     clip_frame_indices,
-    clip_start_indices,
     frame_interval_for_fps,
     preprocess_clip,
+    read_frames_rgb,
+    video_clips,
 )
 
 ROOT = Path(__file__).parent
@@ -29,7 +29,6 @@ DEFAULT_THRESHOLD = 0.5
 CONFIRM_CLIPS = 2
 LATENCY_WARMUP_CLIPS = 10
 LATENCY_MEASURE_CLIPS = 100
-FPS_FALLBACK = 30.0  # если контейнер не отдаёт fps
 VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov"}
 
 # Метки по папкам: имя папки -> 1 (драка) / 0 (нет).
@@ -89,34 +88,6 @@ def best_threshold(labels: np.ndarray, scores: np.ndarray) -> dict[str, float]:
         (binary_metrics(labels, scores, float(t)) for t in candidates),
         key=lambda m: (m["f1"], m["acc"]),
     )
-
-
-def read_frames_rgb(path: Path) -> tuple[list[np.ndarray], float]:
-    cap = cv2.VideoCapture(str(path))
-    fps = cap.get(cv2.CAP_PROP_FPS) or FPS_FALLBACK
-    frames = []
-    while True:
-        ok, frame = cap.read()
-        if not ok:
-            break
-        frames.append(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    cap.release()
-    if not frames:
-        raise RuntimeError(f"не прочитано ни одного кадра: {path}")
-    return frames, fps
-
-
-def video_clips(frames: list[np.ndarray], fps: float) -> torch.Tensor:
-    """Все клипы видео -> (N, C, T, H, W)."""
-    interval = frame_interval_for_fps(fps)
-    starts = clip_start_indices(len(frames), interval, window_step=interval)
-    clips = [
-        preprocess_clip(
-            [frames[i] for i in clip_frame_indices(s, interval, len(frames))]
-        )
-        for s in starts
-    ]
-    return torch.stack(clips)
 
 
 def list_videos(dataset: dict) -> list[tuple[Path, int]]:

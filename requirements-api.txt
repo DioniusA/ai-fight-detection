@@ -1,0 +1,11 @@
+# Образ api (torch ставится отдельно с индекса cu128, см. Dockerfile). Версии — как в .venv, где считались метрики.
+numpy==2.5.4
+opencv-python-headless==5.1.0.95
+pytorchvideo==0.1.5
+fastapi==0.165.1
+# 1.46 сломал вызов get_logger из fastapi 0.165 (TypeError на каждом запросе)
+opentelemetry-api==1.45.3
+uvicorn[standard]==0.55.0
+python-multipart==0.0.34
+psycopg[binary]==3.3.9
+minio==7.2.20

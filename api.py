@@ -1,0 +1,150 @@
+"""Backend: POST /clips (клип 2–3 с с камеры) -> X3D-S -> подтверждение -> инцидент; GET /incidents.
+
+Вероятность драки в клипе — максимум по окнам 13 кадров (окна как в eval.py; клип 2–3 с даёт 1–2 окна).
+Инцидент — когда IncidentGate видит confirm_clips клипов камеры подряд >= порога; клип и кадр уходят в хранилище.
+Запуск: uvicorn api:build_app --factory (настройки из переменных окружения, см. docker-compose.yml).
+"""
+
+import os
+import tempfile
+import threading
+import time
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+import cv2
+import numpy as np
+from fastapi import FastAPI, Form, HTTPException, Query, UploadFile
+
+from detector import (
+    NUM_FRAMES,
+    clip_frame_indices,
+    clip_start_indices,
+    frame_interval_for_fps,
+    read_frames_rgb,
+    video_clips,
+)
+from incident_gate import IncidentGate
+
+MAX_CLIP_BYTES = 50 * 1024 * 1024
+VIDEO_EXTS = {".mp4", ".avi", ".mkv", ".mov", ".webm", ".3gp"}
+
+
+def frame_jpeg(frames: list[np.ndarray], fps: float, window: int) -> bytes:
+    """Средний кадр окна с максимальной вероятностью -> JPEG."""
+    interval = frame_interval_for_fps(fps)
+    start = clip_start_indices(len(frames), interval, window_step=interval)[window]
+    idx = clip_frame_indices(start, interval, len(frames))[NUM_FRAMES // 2]
+    ok, buf = cv2.imencode(
+        ".jpg",
+        cv2.cvtColor(frames[idx], cv2.COLOR_RGB2BGR),
+        [cv2.IMWRITE_JPEG_QUALITY, 85],
+    )
+    if not ok:
+        raise RuntimeError("не удалось закодировать кадр в JPEG")
+    return buf.tobytes()
+
+
+def read_upload(data: bytes, suffix: str) -> tuple[list[np.ndarray], float]:
+    with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+        tmp.write(data)
+        tmp.flush()
+        try:
+            return read_frames_rgb(Path(tmp.name))
+        except RuntimeError as exc:
+            raise HTTPException(422, "не удалось прочитать видео") from exc
+
+
+def create_app(
+    detector, gate: IncidentGate, incidents, storage, clock=time.monotonic
+) -> FastAPI:
+    """detector.predict_batch(clips) -> вероятности; incidents.add/list; storage.put(key, data, content_type)."""
+    app = FastAPI(title="AI Fight Detection")
+    lock = threading.Lock()  # GPU и состояние гейта — по одному клипу за раз
+
+    @app.get("/health")
+    def health():
+        return {"ok": True}
+
+    @app.post("/clips")
+    def post_clip(file: UploadFile, camera_id: str = Form("phone")):
+        data = file.file.read(MAX_CLIP_BYTES + 1)
+        if not data:
+            raise HTTPException(422, "пустой файл")
+        if len(data) > MAX_CLIP_BYTES:
+            raise HTTPException(413, "клип больше 50 МБ")
+        suffix = Path(file.filename or "").suffix.lower()
+        suffix = suffix if suffix in VIDEO_EXTS else ".mp4"
+        frames, fps = read_upload(data, suffix)
+        clips = video_clips(frames, fps)
+
+        with lock:
+            window_probs = [float(p) for p in detector.predict_batch(clips)]
+            fight_prob = max(window_probs)
+            is_incident = gate.update(camera_id, fight_prob, clock())
+            streak = gate.streak(camera_id)
+
+        incident = None
+        if is_incident:
+            incident_id = str(uuid.uuid4())
+            incident = {
+                "id": incident_id,
+                "camera_id": camera_id,
+                "created_at": datetime.now(UTC),
+                "fight_prob": fight_prob,
+                "status": "new",
+                "clip_key": f"clips/{incident_id}{suffix}",
+                "frame_key": f"frames/{incident_id}.jpg",
+            }
+            best = int(np.argmax(window_probs))
+            storage.put(
+                incident["clip_key"],
+                data,
+                file.content_type or "application/octet-stream",
+            )
+            storage.put(
+                incident["frame_key"], frame_jpeg(frames, fps, best), "image/jpeg"
+            )
+            incidents.add(incident)
+
+        return {
+            "camera_id": camera_id,
+            "fight_prob": fight_prob,
+            "window_probs": window_probs,
+            "streak": streak,
+            "incident": incident,
+        }
+
+    @app.get("/incidents")
+    def list_incidents(limit: int = Query(50, ge=1, le=500)):
+        return incidents.list(limit)
+
+    return app
+
+
+def build_app() -> FastAPI:
+    import torch
+
+    from detector import X3DFightDetector
+    from storage import MinioStorage, PostgresIncidents
+
+    env = os.environ
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    detector = X3DFightDetector(
+        Path(env.get("WEIGHTS_PATH", "data/weights/x3d_s_fight_rwf.pth")), device
+    )
+    print(f"детектор на {device}", flush=True)
+    gate = IncidentGate(
+        threshold=float(env.get("FIGHT_THRESHOLD", "0.5")),
+        confirm_clips=int(env.get("FIGHT_CONFIRM_CLIPS", "2")),
+        cooldown_sec=float(env.get("FIGHT_COOLDOWN_SEC", "30")),
+    )
+    incidents = PostgresIncidents(env["DATABASE_URL"])
+    storage = MinioStorage(
+        env["MINIO_ENDPOINT"],
+        env["MINIO_ACCESS_KEY"],
+        env["MINIO_SECRET_KEY"],
+        env.get("MINIO_BUCKET", "incidents"),
+    )
+    return create_app(detector, gate, incidents, storage)

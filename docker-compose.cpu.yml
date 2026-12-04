@@ -1,0 +1,4 @@
+# Без GPU (нет nvidia-container-toolkit): api на CPU, клип ~1 с вместо ~30 мс.
+services:
+  api:
+    deploy: !reset null
