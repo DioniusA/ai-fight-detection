@@ -9,7 +9,7 @@ services:
     environment:
       WEIGHTS_PATH: /weights/x3d_s_fight_rwf.pth
       FIGHT_THRESHOLD: "0.5"
-      FIGHT_CONFIRM_CLIPS: "2"
+      FIGHT_CONFIRM_CLIPS: "1"
       FIGHT_COOLDOWN_SEC: "30"
       DATABASE_URL: postgresql://fight:${POSTGRES_PASSWORD:?задать в .env}@db:5432/fight
       MINIO_ENDPOINT: minio:9000
