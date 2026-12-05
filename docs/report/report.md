@@ -121,7 +121,7 @@ Model latency on the RTX 5060 Ti (batch 1, preprocessing + forward pass): mean 3
 ### 5.4 Live tests with a phone
 
 - Wi-Fi (Samsung Galaxy S22, 05.12.2026): the phone filmed a fight video on a laptop screen; incident with probability 0.97, video alert in Telegram, "Confirm" changed the status to `confirmed`, the incident appeared in History with its key frame. "False alarm" was tested the same way.
-- Mobile internet through Tailscale: TODO — fill in after the test (date, probability, time to alert, status change).
+- Mobile internet through Tailscale (05.12.2026, Wi-Fi switched off on the phone, PC at home): the phone filmed a fight video on another screen; after four 2.5-second clips the server created an incident with probability 0.99, the video alert arrived in Telegram, and "Confirm" changed the status to `confirmed` (visible in `GET /incidents` and in History). The API was reachable only inside the private Tailscale network.
 
 ## 6. Conclusions, Limitations and Future Work
 
