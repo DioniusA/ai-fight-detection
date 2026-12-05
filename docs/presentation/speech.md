@@ -1,12 +1,13 @@
-# AI Fight Detection — Final project defense speech (~12 min + demo)
+# AI Fight Detection — Final project defense speech (~12 min with the demo video)
 
 Order: Nurdaulet → Aldiyar → Daniyar → Aron → Aldiyar → Dimash → Aldiyar (demo) → Dimash → Nurdaulet
 
-Timing: speech ~11 min (about 130 words per minute) + live demo ~1.5 min = ~12.5 min. If time is short, cut the
-demo to the alert and the button press (Slide 9) and skip the future work list (Slide 10).
+Timing: speech ~11 min (about 130 words per minute), the demo video (35 s) is played during Slide 9 — ~12 min in
+total. Demo video: data/demo/demo_2026-12-05.mp4 (not in the repository). If time is short, skip the future work list
+(Slide 10).
 
 ## Slide 1 — Title · Nurdaulet (PM) · ~30 sec
-Good afternoon, everyone. We are the AI Fight Detection team, and today we present our final project. In the proposal we promised a system that turns an ordinary phone camera into a safety assistant: the phone films, a server recognizes a fight, and a Telegram bot alerts a real person. Today we will show that this system works end to end, with real numbers and a live demo. I'm Nurdaulet Tolendi, the project manager.
+Good afternoon, everyone. We are the AI Fight Detection team, and today we present our final project. In the proposal we promised a system that turns an ordinary phone camera into a safety assistant: the phone films, a server recognizes a fight, and a Telegram bot alerts a real person. Today we will show that this system works end to end, with real numbers and a recording of the whole path. I'm Nurdaulet Tolendi, the project manager.
 
 ## Slide 2 — Problem and results · Nurdaulet (PM) · ~1 min
 Let me remind you of the problem. Cameras are everywhere, but almost nobody watches the live feed. A fight is noticed late, by a passer-by, or when someone reviews the recording the next day.
@@ -37,20 +38,21 @@ The key part is the incident logic. One clip above 0.5 creates an incident. We f
 When an incident is created, the clip and a key frame go to MinIO, a row goes to PostgreSQL, and the Telegram alert is sent in the background, so a slow Telegram never blocks the phone. Everything starts with docker compose up, with the model on the GPU. The backend is covered by 43 unit tests.
 
 ## Slide 7 — Telegram bot and app · Aldiyar (Mobile, Bot, Integration) · ~1 min 15 sec
-This is what the user sees. On the left is the Telegram alert: one message with the video clip, the camera, the time and the probability, and two buttons. We send the video and not just a frame, because from a single frame it is not always clear that it is a fight.
+This is what the user sees; these are real screenshots from our demo. On the left is the Telegram alert: one message with the video clip, the camera, the time and the probability, and two buttons. We send the video and not just a frame, because from a single frame it is not always clear that it is a fight.
 When the person presses "Confirm" or "False alarm", the status in the database changes, the message shows the new status and the buttons disappear. The bot receives button presses by long polling, so the server needs no public address.
-On the right is the Flutter app. The Camera screen records 2.5-second clips in a loop and shows the latest probability. If the network is slow, the app drops new clips instead of building a queue, so the delay does not grow. The History screen shows every incident with its frame and status. Dimash will show how we measured the whole system.
+Next to it is the History screen of our Flutter app. The Camera screen records 2.5-second clips in a loop and shows the latest probability. If the network is slow, the app drops new clips instead of building a queue, so the delay does not grow. The History screen shows every incident with its frame and status, and refreshes every five seconds. Dimash will show how we measured the whole system.
 
 ## Slide 8 — End-to-end metrics · Dimash (QA) · ~1 min 15 sec
 Thank you, Aldiyar. A good model is not the same as a good system, so we tested the whole pipeline, not only the model.
 Our script takes all 400 validation videos, cuts each one into 2.5-second clips exactly like the app does, and sends every clip to the real API with the production settings. Only the database, storage and Telegram are replaced by fakes, so 400 videos do not flood the bot.
 The result: F1 0.883, precision 0.86, recall 0.905. And the time to alert: on average 2.8 seconds from the start of the video. 91 percent of the fights were detected on the very first clip. Almost all of this time is the clip length itself; the server adds only about 0.1 second. Network upload and Telegram delivery are not included, so in real life it is a few seconds more.
-We also tested the full path with a real phone, over Wi-Fi and over mobile internet. Aldiyar will now show it live.
+We also tested the full path with a real phone, over Wi-Fi and over mobile internet. Aldiyar will show a recording of it.
 
-## Slide 9 — Live demo · Aldiyar (Mobile, Bot, Integration) · ~30 sec + demo ~1.5 min
-The server is running right now on a PC at home. The phone connects to it through Tailscale, a private VPN network, so the API is reachable from mobile internet but closed to everyone else.
-I point the phone at a screen with a fight video. Watch the probability on the phone… the incident is created… here is the alert in Telegram with the video. I press "Confirm"… the status changed, and in History the incident is now confirmed.
-(If the PC is not reachable: "We prepared a recording of the same scenario, made with this phone yesterday" — play the backup video and comment on the same steps.)
+## Slide 9 — Demo video · Aldiyar (Mobile, Bot, Integration) · ~30 sec + video 35 sec
+This is a screen recording of our phone, made in one take, without any editing. The server is running on a PC at home, and the phone is on mobile internet. It reaches the server through Tailscale, a private VPN network, so the API is closed to everyone else.
+(Play the video.)
+The phone is filming a fight video on a laptop screen. After the first clip, the probability is 1.00 and the app shows "Fight detected". Three seconds later the Telegram notification arrives. Here is the alert with the video and two buttons. I press "Confirm", and the status changes. And in History the incident is on top, confirmed.
+The card below it, with probability 0.56, is an earlier test where the model reacted to a street scene: exactly the kind of false alarm that the human check is for.
 
 ## Slide 10 — Limitations and future work · Dimash (QA) · ~1 min
 We also want to be honest about the limits. First, our numbers are slightly optimistic, because validation was used to choose the epoch; a separate test set would be fairer. Second, precision 0.86 means about one alert in seven is false: hugs, sports, crowds and fast camera motion. That is exactly why a human confirms every alert. Third, the model was trained on surveillance cameras, so a hand-held phone or dark scenes reduce the probability. And fourth, it is one home server with no authentication, protected only by the private network.

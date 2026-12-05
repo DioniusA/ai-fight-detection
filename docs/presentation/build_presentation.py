@@ -319,7 +319,7 @@ for i, (v, l) in enumerate(
     ]
 ):
     stat(s, X0 + i * (cw + gap), 3.1, cw, 1.75, v, l, CYAN if i != 4 else VIOLET_L)
-pills(s, X0, 5.25, ["Model", "Backend", "Mobile app", "Telegram bot", "Live demo"])
+pills(s, X0, 5.25, ["Model", "Backend", "Mobile app", "Telegram bot", "Demo video"])
 
 # 3 — архитектура
 s = new_slide("Architecture", "One pipeline from camera to decision")
@@ -616,98 +616,30 @@ pills(
 s = new_slide(
     "Telegram bot & app", [("What the ", TEXT), ("person", CYAN), (" sees", TEXT)]
 )
-tx, ty = X0, 2.5
-card(s, tx, ty, 4.12, 4.1, "22D3EE", 4, CYAN, 30)
-text(s, tx + 0.25, ty + 0.22, 3.6, 0.27, "Fight Alert bot", 13, CYAN, bold=True)
-text(s, tx + 0.25, ty + 0.55, 3.6, 0.32, "Fight detected", 18, TEXT, HEAD, bold=True)
-s.shapes.add_picture(
-    str(HERE / "assets/fight_frame.png"),
-    Inches(tx + 0.26),
-    Inches(ty + 0.98),
-    Inches(3.6),
-    Inches(1.5),
-)
-text(
-    s,
-    tx + 1.85,
-    ty + 1.55,
-    0.5,
-    0.4,
-    "▶",
-    22,
-    TEXT,
-    align=PP_ALIGN.CENTER,
-    anchor=MSO_ANCHOR.MIDDLE,
-)
-text(
-    s,
-    tx + 0.25,
-    ty + 2.6,
-    3.6,
-    0.6,
-    ["Camera: phone · Time: 14:32:07", "p = 0.97"],
-    12,
-    MUTED,
-    line=1.1,
-)
-for i, (lab, c) in enumerate([("Confirm", BLUE), ("False alarm", "2A3150")]):
-    b = card(
-        s, tx + 0.25 + i * 1.87, ty + 3.35, 1.75, 0.51, c, None, c, None, radius=0.2
-    )
-    text(
-        s,
-        tx + 0.25 + i * 1.87,
-        ty + 3.35,
-        1.75,
-        0.51,
-        lab,
-        14,
-        "FFFFFF",
-        bold=True,
-        align=PP_ALIGN.CENTER,
-        anchor=MSO_ANCHOR.MIDDLE,
-    )
-mx = X0 + 4.4
-info_card(
-    s,
-    mx,
-    ty,
-    3.3,
-    1.95,
-    "Video, not a frame",
-    "One message: clip, camera, time, p and two buttons.",
-)
-info_card(
-    s,
-    mx,
-    ty + 2.15,
-    3.3,
-    1.95,
-    "One tap",
-    "Status → confirmed / false alarm, buttons disappear. "
-    "Long polling: no public address.",
-)
-px = mx + 3.55
-card(s, px, ty, 3.6, 4.1)
-text(s, px + 0.25, ty + 0.22, 3.1, 0.3, "Flutter app · History", 13, CYAN, bold=True)
-for i, (st, c, p) in enumerate(
+PHONE_H = 3.7
+PHONE_W = PHONE_H * 566 / 1226  # кадры записи экрана телефона 566×1226
+
+
+def phone_shot(slide, x, y, name, caption=None):
+    card(slide, x - 0.06, y - 0.06, PHONE_W + 0.12, PHONE_H + 0.12, radius=0.06)
+    slide.shapes.add_picture(str(HERE / "assets" / name), Inches(x), Inches(y), Inches(PHONE_W), Inches(PHONE_H))
+    if caption:
+        text(slide, x, y + PHONE_H + 0.14, PHONE_W, 0.25, caption, 12, FAINT, align=PP_ALIGN.CENTER)
+
+
+ty = 2.45
+phone_shot(s, X0, ty, "demo_tg.jpg", "Telegram alert")
+phone_shot(s, X0 + PHONE_W + 0.35, ty, "demo_history.jpg", "App · History")
+cx = X0 + 2 * PHONE_W + 0.85
+cw_ = X0 + W0 - cx
+for i, (t, b_) in enumerate(
     [
-        ("confirmed", CYAN, "0.97"),
-        ("false alarm", FAINT, "0.62"),
-        ("new", VIOLET_L, "0.99"),
+        ("Video, not a frame", "One message: the clip, camera, time, p and two buttons."),
+        ("One tap", "Confirm / False alarm → status in the database; buttons disappear."),
+        ("Camera and History", "2.5 s clips in a loop, latest p on screen; History refreshes every 5 s."),
     ]
 ):
-    yy = ty + 0.65 + i * 1.1
-    card(s, px + 0.2, yy, 3.2, 0.95, "FFFFFF", 5, "FFFFFF", 10)
-    s.shapes.add_picture(
-        str(HERE / "assets/fight_frame.png"),
-        Inches(px + 0.32),
-        Inches(yy + 0.12),
-        Inches(1.2),
-        Inches(0.71),
-    )
-    text(s, px + 1.65, yy + 0.14, 1.7, 0.3, f"phone · p {p}", 12, TEXT, bold=True)
-    text(s, px + 1.65, yy + 0.5, 1.7, 0.3, st, 12, c, bold=True)
+    info_card(s, cx, ty + i * 1.3, cw_, 1.15, t, b_, title_size=17)
 
 # 8 — E2E-метрики
 s = new_slide("End-to-end evaluation", "The whole system, not only the model", BG_DARK)
@@ -766,43 +698,32 @@ info_card(
 )
 
 # 9 — демо
-s = new_slide("Live demo", [("Phone → server at home → ", TEXT), ("Telegram", CYAN)])
-cw = 2.05
-for i, (t, b) in enumerate(
-    [
-        ("Film", "phone films a fight video on a screen"),
-        ("Detect", "p ≥ 0.5 → incident"),
-        ("Alert", "video in Telegram"),
-        ("Confirm", "one tap changes status"),
-        ("History", "incident in the app"),
-    ]
-):
-    x = X0 + i * (cw + 0.325)
-    info_card(
-        s, x, 2.6, cw, 1.95, t, b, kicker=f"{i + 1:02d}", title_size=17, body_size=12
-    )
-    if i < 4:
-        arrow(s, x + cw - 0.04, 3.38, 0.4, 0.4, size=18)
-info_card(
+s = new_slide("Demo", [("Recorded demo: ", TEXT), ("35 seconds, one take", CYAN)])
+phone_shot(s, X0, 2.45, "demo_app.jpg", "App at 0:05")
+cx = X0 + PHONE_W + 0.5
+cw_ = X0 + W0 - cx
+card(s, cx, 2.39, cw_, PHONE_H + 0.12)
+steps = [
+    ("0:02", "Recording starts — clips go to the server at home"),
+    ("0:05", "First clip: p = 1.00 → “Fight detected”"),
+    ("0:08", "Telegram notification"),
+    ("0:16", "Alert: video, camera, time, p and two buttons"),
+    ("0:21", "Confirm → “Status: confirmed”"),
+    ("0:28", "History: the incident on top, confirmed"),
+]
+for i, (t, d) in enumerate(steps):
+    yy = 2.62 + i * 0.47
+    text(s, cx + 0.3, yy, 0.9, 0.4, t, 17, CYAN, HEAD, bold=True)
+    text(s, cx + 1.25, yy + 0.03, cw_ - 1.5, 0.4, d, 15, TEXT)
+text(
     s,
-    X0,
-    4.85,
-    5.6,
-    1.45,
-    "Live",
-    "PC at home, phone on mobile internet through Tailscale — a private "
-    "network: the API is closed to everyone else.",
-    head_color=CYAN,
-)
-info_card(
-    s,
-    X0 + 5.95,
-    4.85,
-    5.6,
-    1.45,
-    "Backup",
-    "If the PC is unreachable: a recording of the same scenario, made with this phone.",
-    head_color=VIOLET_L,
+    cx + 0.3,
+    2.62 + len(steps) * 0.47 + 0.1,
+    cw_ - 0.6,
+    0.5,
+    "05.12.2026 · screen recording of a Samsung Galaxy S22 · mobile internet → Tailscale → PC at home",
+    12,
+    FAINT,
 )
 
 # 10 — ограничения

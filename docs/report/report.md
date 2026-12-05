@@ -21,7 +21,7 @@ Goals stated in the proposal and their status:
 | Mobile app: camera streaming and incident history | Flutter Android app: 2.5-second clips to the API, History screen |
 | Telegram alert with video and two buttons | Alert with the clip, "Confirm" / "False alarm" buttons update the incident status |
 | Time from event to alert | 2.8 s on average on the server side (Section 5) |
-| Live end-to-end demo | Phone → server → Telegram → button → History, tested over Wi-Fi and mobile internet |
+| Live end-to-end demo | Phone → server → Telegram → button → History, tested over Wi-Fi and mobile internet; a recorded demo video is shown at the defense |
 
 ## 2. Related Work and Existing Solutions
 
@@ -122,6 +122,7 @@ Model latency on the RTX 5060 Ti (batch 1, preprocessing + forward pass): mean 3
 
 - Wi-Fi (Samsung Galaxy S22, 05.12.2026): the phone filmed a fight video on a laptop screen; incident with probability 0.97, video alert in Telegram, "Confirm" changed the status to `confirmed`, the incident appeared in History with its key frame. "False alarm" was tested the same way.
 - Mobile internet through Tailscale (05.12.2026, Wi-Fi switched off on the phone, PC at home): the phone filmed a fight video on another screen; after four 2.5-second clips the server created an incident with probability 0.99, the video alert arrived in Telegram, and "Confirm" changed the status to `confirmed` (visible in `GET /incidents` and in History). The API was reachable only inside the private Tailscale network.
+- Demo recording (05.12.2026, mobile internet through Tailscale, one take, 35 s screen recording of the phone): the phone filmed a fight video on a laptop screen; the first clip had probability 1.00 and created an incident about 5 s after recording started; the Telegram notification arrived about 3 s later; "Confirm" changed the status to `confirmed`, and the incident appeared at the top of History. This recording is used as the demo at the defense.
 
 ## 6. Conclusions, Limitations and Future Work
 
