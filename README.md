@@ -1,85 +1,93 @@
 # AI Fight Detection
 
-Real-time fight alerts from a phone camera. The phone records 2.5-second clips, a video model on the server decides
-whether a clip shows a fight, and a Telegram bot sends the clip to a person who taps **Confirm** or **False alarm**.
+Our final project for CSS 447 General Project at SDU (2026).
 
-CSS 447 General Project, Suleyman Demirel University, 2026.
+The idea is simple: cameras are everywhere, but nobody watches them live, so fights get noticed too late. We turned a
+regular Android phone into a camera that notices a fight by itself. The phone records short clips and sends them to
+our server. If the model sees a fight, a Telegram bot sends the clip to a person, and that person decides: Confirm or
+False alarm.
 
-```
-Flutter app (phone camera) --2.5 s clip--> FastAPI --X3D-S (GPU)--> incident
-                                              |                      |-- PostgreSQL (history, status)
-                                              |                      |-- MinIO (clip, key frame)
-                                              |                      '-- Telegram bot: video + Confirm / False alarm
-Flutter app <---- incident history ----------'
-```
+## How it works
 
-## Results
+1. The Flutter app records 2.5-second clips and uploads them to the server.
+2. FastAPI runs the X3D-S video model on the GPU and gets the probability of a fight.
+3. If the probability is 0.5 or higher, the server creates an incident: it saves the clip and a frame to MinIO,
+   writes a row to PostgreSQL and sends the alert to Telegram.
+4. The person presses Confirm or False alarm in Telegram, and the status is saved.
+5. The app shows all incidents on the History screen.
 
-RWF-2000 validation (400 videos), the full pipeline through `POST /clips` with production settings:
+After an alert, the camera stays quiet for 30 seconds, so one fight gives one alert and not ten.
 
-| Accuracy | F1 | Precision | Recall | Mean time to alert |
-|---|---|---|---|---|
-| 0.880 | **0.883** | 0.862 | 0.905 | 2.81 s |
+## What we got
 
-Fine-tuning X3D-S on RWF-2000 raised recall from 0.73 to 0.91 (F1 0.793 → 0.881). Model latency on an RTX 5060 Ti:
-~31 ms per clip. Details, limitations and references are in the [report](docs/report/report.md).
+We started from a model the team had trained earlier and tested it on RWF-2000, a standard dataset of real
+surveillance videos. It missed about a quarter of the fights (recall 0.73), so we fine-tuned it on RWF-2000. Recall
+went up to 0.91 and F1 from 0.79 to 0.88.
 
-## Repository
+Then we tested the whole system, not just the model: we sent all 400 validation videos through the real API, clip
+by clip, the same way the app does. F1 was 0.883, and the alert came on average 2.8 seconds after the video started.
+Most of that time is just the length of one clip; the server itself needs about 0.1 s.
 
-| Path | What |
-|---|---|
-| `api.py` | FastAPI: `POST /clips`, `GET /incidents`, `GET /incidents/{id}/frame` |
-| `detector.py` | X3D-S loading, preprocessing (13 frames, 182 px), inference |
-| `incident_gate.py` | Clip → incident logic: threshold, clips to confirm, cooldown per camera |
-| `storage.py` | PostgreSQL and MinIO |
-| `telegram_bot.py` | Alert with the clip and buttons; button handler (long polling) |
-| `app/` | Flutter Android app: Camera and History screens |
-| `eval.py`, `train.py`, `e2e_eval.py` | Model evaluation, fine-tuning, end-to-end evaluation |
-| `tests/` | `unittest` tests (fake model, database, storage and Telegram) |
-| `docs/` | Report, presentation, speech |
+More details, the numbers behind them and the limitations are in the [report](docs/report/report.md).
 
-## Run
+## Running it
 
-Requirements: Docker with NVIDIA Container Toolkit (or CPU mode below), the model weights
-`data/weights/x3d_s_fight_rwf.pth` (not in the repository).
+You need Docker with the NVIDIA Container Toolkit and the model weights in `data/weights/x3d_s_fight_rwf.pth`.
+The weights and the datasets are not in the repository because they are too big.
 
 ```bash
-cp .env.example .env    # set POSTGRES_PASSWORD, MINIO_PASSWORD, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
+cp .env.example .env    # passwords for PostgreSQL and MinIO, Telegram bot token and chat id
 docker compose up -d --build
+```
+
+Check that it works by sending any video clip:
+
+```bash
 curl -F file=@clip.mp4 -F camera_id=phone localhost:8000/clips
 curl localhost:8000/incidents
 ```
 
-Without a GPU: `docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build`.
+No GPU? It also runs on the CPU, just slower:
+`docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build`.
 
-Mobile app (Android):
+To build the app, put the address of your server into `API_URL`:
 
 ```bash
 cd app
 flutter build apk --release --dart-define=API_URL=http://<server-ip>:8000
 ```
 
-The API has no authentication: keep it in a local or private network (we used Tailscale for remote access).
+The API has no login, so do not open it to the internet. Keep it in your local network or in a private VPN; for our
+remote demo we used Tailscale.
 
 ## Tests
 
 ```bash
-python -m unittest          # backend, 43 tests
-cd app && flutter test      # app
+python -m unittest        # backend
+cd app && flutter test    # app
 ```
 
-## Data
+## What is where
 
-- RWF-2000: Hugging Face `nghaanh03/RWF-2000` (official train / val split).
-- Fight Detection Surveillance: GitHub `MohamedSebaie/Fight_Detection_From_Surveillance_Cameras-PyTorch_Project`.
-- X3D-S: PyTorchVideo (Apache 2.0).
+- `api.py`: the API (`/clips`, `/incidents`)
+- `detector.py`: loading the model and preparing frames
+- `incident_gate.py`: when a clip becomes an incident
+- `storage.py`: PostgreSQL and MinIO
+- `telegram_bot.py`: alerts and buttons
+- `app/`: the Flutter app
+- `eval.py`, `train.py`, `e2e_eval.py`: model evaluation, fine-tuning and the end-to-end test
+- `docs/`: report and presentation
+
+## Data and model
+
+- RWF-2000 from Hugging Face (`nghaanh03/RWF-2000`)
+- Fight Detection Surveillance dataset (`MohamedSebaie/Fight_Detection_From_Surveillance_Cameras-PyTorch_Project`)
+- X3D-S from PyTorchVideo (Apache 2.0)
 
 ## Team
 
-| Member | Role |
-|---|---|
-| Nurdaulet Tolendi | Project Manager |
-| Daniyar Yessimov | Machine Learning |
-| Aron Nurgaliyev | Backend |
-| Aldiyar Dinislam | Mobile App, Telegram Bot, Integration |
-| Dimash Dikhambayev | Quality Assurance |
+- Nurdaulet Tolendi: project manager
+- Daniyar Yessimov: machine learning
+- Aron Nurgaliyev: backend
+- Aldiyar Dinislam: mobile app, Telegram bot, integration
+- Dimash Dikhambayev: QA

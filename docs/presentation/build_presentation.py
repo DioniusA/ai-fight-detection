@@ -27,6 +27,9 @@ HEAD, BODY, MONO = "Manrope", "Inter", "Courier New"
 X0, W0 = 0.89, 11.55  # левое поле и ширина контента
 
 prs = Presentation()
+prs.core_properties.author = prs.core_properties.last_modified_by = "AI Fight Detection team"
+prs.core_properties.title = "AI Fight Detection: Final Project"
+prs.core_properties.comments = ""
 prs.slide_width, prs.slide_height = Inches(13.333), Inches(7.5)
 BLANK = prs.slide_layouts[6]
 

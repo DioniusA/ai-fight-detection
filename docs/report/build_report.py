@@ -9,7 +9,8 @@ from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.shared import Pt
+from docx.oxml.ns import qn
+from docx.shared import Pt, RGBColor
 
 HERE = Path(__file__).resolve().parent
 INLINE = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`)")
@@ -45,6 +46,21 @@ def build(md):
     normal = doc.styles["Normal"]
     normal.font.name = "Times New Roman"
     normal.font.size = Pt(12)
+    # стили заголовков шаблона — синий Calibri Light, у Title ещё синяя линия снизу; нужен обычный ч/б отчёт
+    for name, size in [("Title", 18), ("Heading 1", 14), ("Heading 2", 12)]:
+        st = doc.styles[name]
+        st.font.name, st.font.size, st.font.bold = "Times New Roman", Pt(size), True
+        st.font.color.rgb = RGBColor(0, 0, 0)
+        for attr in ("w:asciiTheme", "w:hAnsiTheme", "w:eastAsiaTheme", "w:cstheme"):
+            st.element.rPr.rFonts.attrib.pop(qn(attr), None)
+        ppr = st.element.pPr
+        if ppr is not None:
+            for border in ppr.findall(qn("w:pBdr")):
+                ppr.remove(border)
+    props = doc.core_properties
+    props.author = props.last_modified_by = "AI Fight Detection team"
+    props.title = "AI Fight Detection: Final Project Report"
+    props.comments = props.subject = props.keywords = ""
     lines = md.splitlines()
     i = 0
     while i < len(lines):
