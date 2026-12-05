@@ -18,7 +18,7 @@ from pptx.util import Inches, Pt
 
 HERE = Path(__file__).parent
 OUT = HERE / "AI_Fight_Detection_Final.pptx"
-GITHUB_URL = None  # ссылка на репозиторий — когда будет
+GITHUB_URL = "github.com/DioniusA/ai-fight-detection"
 
 BG_DARK, BG_NAVY = "0A0E1F", "0F1633"
 TEXT, MUTED, FAINT = "E8ECFF", "9AA4CC", "6B7499"

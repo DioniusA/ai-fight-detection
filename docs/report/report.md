@@ -155,7 +155,7 @@ Future work:
 
 ## 8. Source Code and Materials
 
-Source code: GitHub repository (TODO: link). The repository contains the backend, bot, Flutter app, evaluation and training scripts, Docker Compose files and tests. Model weights and datasets are not stored in the repository: RWF-2000 is available on Hugging Face (`nghaanh03/RWF-2000`), the Fight Detection Surveillance dataset on GitHub (`MohamedSebaie/Fight_Detection_From_Surveillance_Cameras-PyTorch_Project`).
+Source code: https://github.com/DioniusA/ai-fight-detection. The repository contains the backend, bot, Flutter app, evaluation and training scripts, Docker Compose files and tests. Model weights and datasets are not stored in the repository: RWF-2000 is available on Hugging Face (`nghaanh03/RWF-2000`), the Fight Detection Surveillance dataset on GitHub (`MohamedSebaie/Fight_Detection_From_Surveillance_Cameras-PyTorch_Project`).
 
 ## References
 
