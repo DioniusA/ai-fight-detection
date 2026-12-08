@@ -164,7 +164,7 @@ def poll(client, incidents, chat_id: int | str) -> None:
                 timeout=POLL_TIMEOUT_S,
                 allowed_updates=["message", "callback_query"],
             )
-        except (httpx.HTTPError, RuntimeError) as exc:
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:  # ValueError — не JSON (502 от прокси и т.п.)
             log.warning("getUpdates: %s, повтор через %d с", exc, RETRY_DELAY_S)
             time.sleep(RETRY_DELAY_S)
             continue
@@ -172,7 +172,7 @@ def poll(client, incidents, chat_id: int | str) -> None:
             offset = update["update_id"] + 1
             try:
                 handle_update(client, incidents, chat_id, update)
-            except (httpx.HTTPError, RuntimeError):
+            except Exception:  # сеть, БД: одно нажатие теряется, бот живёт; кнопки остаются, можно нажать снова
                 log.exception("не удалось обработать update %s", update["update_id"])
 
 

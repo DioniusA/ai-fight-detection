@@ -1,13 +1,19 @@
 # Backend: api (FastAPI + X3D-S на GPU), bot (нажатия Confirm / False alarm), db (PostgreSQL), minio (клипы и кадры).
+# API на хосте — порт 8010 (8000 часто занят другими сервисами). IP-камера по RTSP — сервис rtsp:
+#   docker compose --profile rtsp up -d          (адрес камеры — RTSP_URL в .env)
+# Тестовая камера, которая крутит видео по кругу как RTSP-поток (вместо настоящей):
+#   docker compose --profile rtsp --profile rtsp-test up -d
 # Пароли и токен бота — в .env (не в git), образец — .env.example. Без nvidia-container-toolkit:
 #   docker compose -f docker-compose.yml -f docker-compose.cpu.yml up
 services:
   api:
     build: .
     ports:
-      - "8000:8000"
+      - "8010:8000"
     environment:
       WEIGHTS_PATH: /weights/x3d_s_fight_rwf.pth
+      # glibc заводит кучу памяти на каждый поток пула; без лимита api после старта занимает на ~400 МБ больше
+      MALLOC_ARENA_MAX: "2"
       FIGHT_THRESHOLD: "0.5"
       FIGHT_CONFIRM_CLIPS: "1"
       FIGHT_COOLDOWN_SEC: "30"
@@ -44,6 +50,35 @@ services:
     depends_on:
       api:
         condition: service_started
+    restart: unless-stopped
+
+  rtsp:
+    build: .
+    command: ["python", "rtsp_ingest.py"]
+    profiles: ["rtsp"]
+    environment:
+      RTSP_URL: ${RTSP_URL:-rtsp://test-camera:8554/cam1}
+      CAMERA_ID: ${RTSP_CAMERA_ID:-cctv1}
+      API_URL: http://api:8000
+      CLIP_SEC: "2.5"
+    depends_on:
+      api:
+        condition: service_started
+    restart: unless-stopped
+
+  test-camera:
+    # RTSP-сервер mediamtx; ffmpeg внутри крутит TEST_CAMERA_VIDEO по кругу в реальном времени как поток cam1.
+    image: bluenviron/mediamtx:latest-ffmpeg
+    profiles: ["rtsp-test"]
+    environment:
+      MTX_PATHS_CAM1_RUNONINIT: >-
+        ffmpeg -re -stream_loop -1 -i /video -an -c:v libx264 -preset veryfast -tune zerolatency
+        -f rtsp rtsp://localhost:8554/cam1
+      MTX_PATHS_CAM1_RUNONINITRESTART: "yes"
+    volumes:
+      - ${TEST_CAMERA_VIDEO:-./data/raw/rwf2000_val/Fight/val_Fight_0155.avi}:/video:ro
+    ports:
+      - "127.0.0.1:8554:8554"
     restart: unless-stopped
 
   db:

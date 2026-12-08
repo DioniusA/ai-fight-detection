@@ -43,9 +43,11 @@ docker compose up -d --build
 Check that it works by sending any video clip:
 
 ```bash
-curl -F file=@clip.mp4 -F camera_id=phone localhost:8000/clips
-curl localhost:8000/incidents
+curl -F file=@clip.mp4 -F camera_id=phone localhost:8010/clips
+curl localhost:8010/incidents
 ```
+
+The API listens on port 8010 on the host (inside the container it is still 8000).
 
 No GPU? It also runs on the CPU, just slower:
 `docker compose -f docker-compose.yml -f docker-compose.cpu.yml up -d --build`.
@@ -54,7 +56,28 @@ To build the app, put the address of your server into `API_URL`:
 
 ```bash
 cd app
-flutter build apk --release --dart-define=API_URL=http://<server-ip>:8000
+flutter build apk --release --dart-define=API_URL=http://<server-ip>:8010
+```
+
+## IP cameras (RTSP)
+
+Real CCTV cameras do not record clips, they stream video over RTSP. The `rtsp` service connects to such a stream,
+cuts it into the same 2.5-second clips and sends them to `/clips`, so a camera works exactly like the phone: same
+model, same incidents, same Telegram alerts. If the stream drops, it reconnects by itself, waiting 1, 2, 4 and up to
+30 seconds between attempts. Put the camera address into `.env` and start it with the `rtsp` profile:
+
+```bash
+echo 'RTSP_URL=rtsp://user:password@192.168.0.50:554/stream1' >> .env
+echo 'RTSP_CAMERA_ID=entrance' >> .env
+docker compose --profile rtsp up -d
+docker compose logs -f rtsp
+```
+
+No camera at hand? The `rtsp-test` profile starts a small RTSP server (MediaMTX) that plays a video file in a loop as
+`rtsp://test-camera:8554/cam1`, and `rtsp` reads it by default:
+
+```bash
+TEST_CAMERA_VIDEO=./fight.mp4 docker compose --profile rtsp --profile rtsp-test up -d
 ```
 
 The API has no login, so do not open it to the internet. Keep it in your local network or in a private VPN; for our
@@ -74,8 +97,10 @@ cd app && flutter test    # app
 - `incident_gate.py`: when a clip becomes an incident
 - `storage.py`: PostgreSQL and MinIO
 - `telegram_bot.py`: alerts and buttons
+- `rtsp_ingest.py`: RTSP camera to clips
 - `app/`: the Flutter app
 - `eval.py`, `train.py`, `e2e_eval.py`: model evaluation, fine-tuning and the end-to-end test
+- `soak_test.py`: long run against the running system (memory, errors, broken uploads)
 - `docs/`: report and presentation
 
 ## Data and model

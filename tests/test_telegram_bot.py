@@ -1,8 +1,9 @@
 import unittest
 import uuid
 from datetime import UTC, datetime
+from unittest.mock import patch
 
-from telegram_bot import handle_update, send_alert, send_incident
+from telegram_bot import handle_update, poll, send_alert, send_incident
 
 CHAT_ID = 42
 INCIDENT_ID = str(uuid.UUID(int=1))
@@ -150,6 +151,53 @@ class HandleCallbackTest(unittest.TestCase):
     def test_plain_message_does_not_change_status(self):
         self.handle({"update_id": 2, "message": {"chat": {"id": 5}, "text": "/start"}})
         self.assertEqual(self.incidents.status[INCIDENT_ID], "new")
+
+
+
+class StopPolling(BaseException):
+    pass
+
+
+class PollingTelegram(FakeTelegram):
+    """getUpdates отдаёт пачки по очереди (исключение — бросает), когда пачки кончились — останавливает poll."""
+
+    def __init__(self, batches):
+        super().__init__()
+        self.batches = list(batches)
+
+    def call(self, method, files=None, **params):
+        if method != "getUpdates":
+            return super().call(method, files, **params)
+        if not self.batches:
+            raise StopPolling
+        batch = self.batches.pop(0)
+        if isinstance(batch, Exception):
+            raise batch
+        return batch
+
+
+class PollTest(unittest.TestCase):
+    def poll(self, client, incidents):
+        with patch("telegram_bot.time.sleep"), self.assertRaises(StopPolling):
+            poll(client, incidents, CHAT_ID)
+
+    def test_db_error_on_click_does_not_stop_polling(self):
+        class BrokenStatuses(MemoryStatuses):
+            def set_status(self, incident_id, status):
+                raise ConnectionError("db недоступна")
+
+        later = {**make_callback(f"confirm:{INCIDENT_ID}"), "update_id": 2}
+        client = PollingTelegram([[make_callback(f"confirm:{INCIDENT_ID}")], [later]])
+        with self.assertLogs("telegram_bot", level="ERROR") as logs:
+            self.poll(client, BrokenStatuses([INCIDENT_ID]))
+        self.assertEqual(len([r for r in logs.records if r.levelname == "ERROR"]), 2)
+
+    def test_bad_telegram_response_is_retried(self):
+        statuses = MemoryStatuses([INCIDENT_ID])
+        client = PollingTelegram([ValueError("не JSON"), [make_callback(f"confirm:{INCIDENT_ID}")]])
+        with self.assertLogs("telegram_bot", level="WARNING"):
+            self.poll(client, statuses)
+        self.assertEqual(statuses.status[INCIDENT_ID], "confirmed")
 
 
 if __name__ == "__main__":

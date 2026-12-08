@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -143,6 +144,96 @@ class ClipsApiTest(unittest.TestCase):
             response = self.post_clip(client)
         self.assertEqual(response.status_code, 200)
         self.assertIsNotNone(response.json()["incident"])
+
+    def test_db_outage_still_alerts_and_keeps_cooldown(self):
+        """БД недоступна: драку не теряем (ответ 200 и алерт), а cooldown не даёт слать алерт на каждый клип."""
+
+        class BrokenIncidents(MemoryIncidents):
+            def add(self, incident):
+                raise ConnectionError("db недоступна")
+
+        sent = []
+        self.make_client([0.9, 0.9])
+        app = create_app(
+            self.detector,
+            IncidentGate(threshold=0.5, confirm_clips=1, cooldown_sec=30),
+            BrokenIncidents(),
+            self.storage,
+            lambda i, f, c: sent.append(i["id"]),
+        )
+        client = TestClient(app)
+        with self.assertLogs("api", level="ERROR"):
+            first = self.post_clip(client)
+        self.assertEqual(first.status_code, 200)
+        self.assertIsNotNone(first.json()["incident"])
+        self.assertEqual(sent, [first.json()["incident"]["id"]])
+        second = self.post_clip(client)
+        self.assertEqual(second.status_code, 200)
+        self.assertIsNone(second.json()["incident"])
+        self.assertEqual(len(sent), 1)
+
+    def test_storage_outage_still_saves_incident_and_alerts(self):
+        class BrokenStorage(MemoryStorage):
+            def put(self, key, data, content_type):
+                raise ConnectionError("minio недоступен")
+
+        sent = []
+        self.make_client([0.9])
+        self.storage = BrokenStorage()
+        app = create_app(
+            self.detector,
+            IncidentGate(threshold=0.5, confirm_clips=1, cooldown_sec=30),
+            self.incidents,
+            self.storage,
+            lambda i, f, c: sent.append(i["id"]),
+        )
+        with self.assertLogs("api", level="ERROR"):
+            response = self.post_clip(TestClient(app))
+        self.assertEqual(response.status_code, 200)
+        incident_id = response.json()["incident"]["id"]
+        self.assertEqual([r["id"] for r in self.incidents.rows], [incident_id])
+        self.assertEqual(sent, [incident_id])
+
+    def test_empty_upload_is_rejected(self):
+        client = self.make_client([0.9])
+        response = client.post(
+            "/clips", files={"file": ("clip.mp4", b"", "video/mp4")}, data={"camera_id": "cam1"}
+        )
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.detector.shapes, [])
+
+    def test_truncated_video_is_rejected_or_scored_without_500(self):
+        client = self.make_client([0.1])
+        response = self.post_clip(client, data=self.video[: len(self.video) // 3])
+        self.assertIn(response.status_code, (200, 422))
+
+    def test_detector_always_runs_in_one_thread(self):
+        """Инференс CUDA из каждого нового потока оставляет ~0.5 МБ памяти навсегда, а пул uvicorn потоки
+        пересоздаёт: модель должна жить в одном потоке, откуда бы ни пришёл запрос."""
+        threads = []
+
+        class ThreadRecordingDetector(FakeDetector):
+            def predict_batch(self, clips):
+                threads.append(threading.get_ident())
+                return super().predict_batch(clips)
+
+        app = create_app(
+            ThreadRecordingDetector([0.1] * 3),
+            IncidentGate(threshold=0.5, confirm_clips=1, cooldown_sec=30),
+            MemoryIncidents(),
+            MemoryStorage(),
+        )
+
+        def post_from_own_client():
+            with TestClient(app) as client:  # свой event loop и свой пул потоков
+                self.assertEqual(self.post_clip(client).status_code, 200)
+
+        for _ in range(3):
+            caller = threading.Thread(target=post_from_own_client)
+            caller.start()
+            caller.join()
+        self.assertEqual(len(threads), 3)
+        self.assertEqual(len(set(threads)), 1)
 
     def test_incident_frame_is_served_as_jpeg(self):
         client = self.make_client([0.9, 0.9])

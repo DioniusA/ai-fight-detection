@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from fastapi import BackgroundTasks, FastAPI, Form, HTTPException, Query, Respon
 
 from detector import (
     NUM_FRAMES,
+    SPATIAL_SIZE,
     clip_frame_indices,
     clip_start_indices,
     frame_interval_for_fps,
@@ -76,6 +78,9 @@ def create_app(
     алертов)."""
     app = FastAPI(title="AI Fight Detection")
     lock = threading.Lock()  # GPU и состояние гейта — по одному клипу за раз
+    # Модель — в одном постоянном потоке: инференс CUDA из каждого нового потока оставляет ~0.5 МБ памяти навсегда,
+    # а пул uvicorn потоки пересоздаёт (за 5 мин прогона api вырос на 500 МБ).
+    gpu = ThreadPoolExecutor(max_workers=1, thread_name_prefix="gpu")
 
     @app.get("/health")
     def health():
@@ -96,7 +101,8 @@ def create_app(
         clips = video_clips(frames, fps)
 
         with lock:
-            window_probs = [float(p) for p in detector.predict_batch(clips)]
+            probs = gpu.submit(detector.predict_batch, clips).result()
+            window_probs = [float(p) for p in probs]
             fight_prob = max(window_probs)
             is_incident = gate.update(camera_id, fight_prob, clock())
             streak = gate.streak(camera_id)
@@ -113,15 +119,22 @@ def create_app(
                 "clip_key": f"clips/{incident_id}{suffix}",
                 "frame_key": f"frames/{incident_id}.jpg",
             }
-            best = int(np.argmax(window_probs))
-            storage.put(
-                incident["clip_key"],
-                data,
-                file.content_type or "application/octet-stream",
-            )
-            frame = frame_jpeg(frames, fps, best)
-            storage.put(incident["frame_key"], frame, "image/jpeg")
-            incidents.add(incident)
+            frame = frame_jpeg(frames, fps, int(np.argmax(window_probs)))
+            # Сбой MinIO или БД не должен терять драку: алерт уходит всё равно, cooldown остаётся (иначе при
+            # лежащей БД алерт шёл бы на каждый клип). Без строки в БД кнопки в Telegram ответят «not found».
+            try:
+                storage.put(
+                    incident["clip_key"],
+                    data,
+                    file.content_type or "application/octet-stream",
+                )
+                storage.put(incident["frame_key"], frame, "image/jpeg")
+            except Exception:
+                log.exception("клип и кадр инцидента %s не сохранены в хранилище", incident_id)
+            try:
+                incidents.add(incident)
+            except Exception:
+                log.exception("инцидент %s не записан в БД", incident_id)
             if notify:
                 background.add_task(notify_safely, notify, incident, frame, data)
 
@@ -162,6 +175,10 @@ def build_app() -> FastAPI:
     detector = X3DFightDetector(
         Path(env.get("WEIGHTS_PATH", "data/weights/x3d_s_fight_rwf.pth")), device
     )
+    # Первый прогон на CUDA идёт ~8 с (инициализация cuDNN под размер батча): греем до приёма клипов, иначе это
+    # время ждёт первый клип с камеры. Клип 2–3 с даёт 1–2 окна — батчи 1 и 2.
+    for batch in (1, 2):
+        detector.predict_batch(torch.zeros(batch, 3, NUM_FRAMES, SPATIAL_SIZE, SPATIAL_SIZE))
     print(f"детектор на {device}", flush=True)
     gate = IncidentGate(
         threshold=float(env.get("FIGHT_THRESHOLD", "0.5")),
