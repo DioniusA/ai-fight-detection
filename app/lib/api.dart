@@ -47,19 +47,61 @@ class ClipResult {
       );
 }
 
-/// "2026-12-05 14:30:15" в местном времени телефона.
-String formatLocalTime(DateTime time) {
+String _two(int v) => v.toString().padLeft(2, '0');
+
+/// "14:30:15" в местном времени телефона.
+String formatClock(DateTime time) {
   final t = time.toLocal();
-  String two(int v) => v.toString().padLeft(2, '0');
-  return '${t.year}-${two(t.month)}-${two(t.day)} '
-      '${two(t.hour)}:${two(t.minute)}:${two(t.second)}';
+  return '${_two(t.hour)}:${_two(t.minute)}:${_two(t.second)}';
 }
 
-const statusLabels = {
-  'new': 'new',
-  'confirmed': 'confirmed',
-  'false_alarm': 'false alarm',
-};
+/// Длительность записи "mm:ss".
+String formatElapsed(Duration d) =>
+    '${_two(d.inMinutes)}:${_two(d.inSeconds % 60)}';
+
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/// Заголовок дня в истории: Today / Yesterday / "5 Dec 2026" (местное время).
+String dayLabel(DateTime time, DateTime now) {
+  final t = time.toLocal();
+  final day = DateTime(t.year, t.month, t.day);
+  final today = DateTime(now.year, now.month, now.day);
+  final diff = today.difference(day).inHours;
+  if (diff == 0) return 'Today';
+  if (diff > 0 && diff <= 25) return 'Yesterday'; // 23–25 ч при переводе часов
+  return '${t.day} ${_months[t.month - 1]} ${t.year}';
+}
+
+class DayGroup {
+  DayGroup(this.label, this.incidents);
+
+  final String label;
+  final List<Incident> incidents;
+}
+
+/// Инциденты (уже отсортированы backend'ом от новых к старым) группами по дням.
+List<DayGroup> groupByDay(List<Incident> incidents, DateTime now) {
+  final groups = <DayGroup>[];
+  for (final i in incidents) {
+    final label = dayLabel(i.createdAt, now);
+    if (groups.isEmpty || groups.last.label != label) {
+      groups.add(DayGroup(label, []));
+    }
+    groups.last.incidents.add(i);
+  }
+  return groups;
+}
+
+/// status == null — все инциденты.
+List<Incident> filterByStatus(List<Incident> incidents, String? status) =>
+    status == null ? incidents : incidents.where((i) => i.status == status).toList();
+
+/// Добавляет значение и оставляет только последние [n].
+void pushRecent(List<double> values, double v, int n) {
+  values.add(v);
+  if (values.length > n) values.removeRange(0, values.length - n);
+}
 
 class FightApi {
   FightApi(this.baseUrl);
